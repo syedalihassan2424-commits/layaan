@@ -31,14 +31,26 @@ export interface CustomerMeasurements {
 export type MeasurementGroup = "body" | "trouser";
 export type MeasurementErrors = Partial<Record<"dress" | `${MeasurementGroup}.${string}`, string>>;
 
-/**
- * Which measurement sections a made-to-measure product needs. Products with a supplied size chart
- * have no profile and keep the standard size run.
- */
-export type MeasurementProfile = "upper" | "trouser" | "two-piece";
-
-/** Measurements a customer entered for one bag line, in inches. Only the product's sections are present. */
-export interface CustomMeasurements {
-  body?: Record<keyof BodyMeasurements, number>;
-  trouser?: Record<keyof TrouserMeasurements, number>;
+/** One measurement the store owner asks for on a custom-size (made-to-measure) product, in inches. */
+export interface MeasurementField {
+  /** Stable id the measurement is stored under, e.g. "sleeveLength". */
+  key: string;
+  label: string;
+  /** Section heading on the form ("Upper body"); empty for none. */
+  group: string;
+  required: boolean;
+  /** Short "how to measure" note. */
+  hint: string;
+  /** Size-chart value per standard size ({"M": 19.5}): the customer can start from a size and edit it. */
+  base?: Record<string, number>;
 }
+
+/** Custom size settings of a product, configured in the CRM. Offered alongside any standard sizes. */
+export interface CustomSizeOptions {
+  fields: MeasurementField[];
+  /** Owner's measuring / sizing instructions. */
+  instructions: string;
+}
+
+/** Measurements a customer entered for one bag line, in inches, keyed by field key. */
+export type CustomMeasurements = Record<string, number>;

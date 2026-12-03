@@ -83,6 +83,8 @@ export const localOrderService: OrderService = {
       imageId: l.product.images[0]?.id ?? null,
       size: l.size,
       ...(l.measurements && { measurements: l.measurements }),
+      ...(l.measurements && l.product.customSize && { measurementFields: l.product.customSize.fields }),
+      ...(l.measurements && l.notes && { notes: l.notes }),
       quantity: l.quantity,
       unitPrice: l.unitPrice,
       lineTotal: l.lineTotal,

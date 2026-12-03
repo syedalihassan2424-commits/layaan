@@ -7,19 +7,19 @@ import { productById } from "@/data/products";
 import type { Cart, CartItem, CartLine, LineSize, Money } from "@/types/commerce";
 import type { CustomMeasurements } from "@/types/measurements";
 import { createLocalStore, isRecord } from "@/utils/localStore";
-import { CUSTOM_SIZE, isValidCustomMeasurements, measurementsKey } from "@/utils/measurements";
+import { CUSTOM_SIZE, isValidCustomMeasurements, MAX_SIZING_NOTES, measurementsKey } from "@/utils/measurements";
 
 export const CART_KEY = "layaan-demo-cart";
 const empty: Cart = { items: [], updatedAt: new Date(0).toISOString() };
 
 /**
- * Whether a size suits the product: standard sizes for products with a size chart, "Custom" with a
- * complete set of measurements for made-to-measure products.
+ * Whether a size suits the product: one of its standard sizes (no measurements), or "Custom" with a
+ * complete set of the product's custom-size measurements when the owner offers a custom size.
  */
 export function fitsProduct(productId: string, size: unknown, measurements: unknown): boolean {
   const product = productById(productId);
   if (!product) return false;
-  if (product.measurementProfile) return size === CUSTOM_SIZE && isValidCustomMeasurements(product.measurementProfile, measurements);
+  if (size === CUSTOM_SIZE) return !!product.customSize && isValidCustomMeasurements(product.customSize.fields, measurements);
   return typeof size === "string" && !!variantFor(productId, size) && measurements === undefined;
 }
 
@@ -34,7 +34,7 @@ export function parseCart(raw: unknown): Cart {
   if (!isRecord(raw) || !Array.isArray(raw.items)) return empty;
   const items = raw.items
     .filter((i): i is CartItem => isRecord(i) && typeof i.productId === "string" && Number.isInteger(i.quantity) && fitsProduct(i.productId, i.size, i.measurements))
-    .map((i) => ({ productId: i.productId, size: i.size, quantity: clampQty(i.quantity), ...(i.measurements && { measurements: i.measurements }) }))
+    .map((i) => ({ productId: i.productId, size: i.size, quantity: clampQty(i.quantity), ...(i.measurements && { measurements: i.measurements }), ...(i.measurements && typeof i.notes === "string" && i.notes && { notes: i.notes.slice(0, MAX_SIZING_NOTES) }) }))
     .slice(0, 50);
   return { items, updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : empty.updatedAt };
 }
@@ -42,16 +42,16 @@ export function parseCart(raw: unknown): Cart {
 export const cartStore = createLocalStore<Cart>(CART_KEY, parseCart, empty);
 
 export const clampQty = (n: number) => Math.min(MAX_QUANTITY, Math.max(1, Math.round(n)));
-/** One line per product + size; custom sizes get one line per distinct set of measurements. */
-export const lineKey = (productId: string, size: LineSize, measurements?: CustomMeasurements) => `${productId}__${size}${measurements ? `__${measurementsKey(measurements)}` : ""}`;
-const keyOf = (i: CartItem) => lineKey(i.productId, i.size, i.measurements);
+/** One line per product + size; custom sizes get one line per distinct set of measurements and notes. */
+export const lineKey = (productId: string, size: LineSize, measurements?: CustomMeasurements, notes?: string) => `${productId}__${size}${measurements ? `__${measurementsKey(measurements, notes)}` : ""}`;
+const keyOf = (i: CartItem) => lineKey(i.productId, i.size, i.measurements, i.notes);
 
 // Pure updates (exported for tests).
-export function addItem(items: CartItem[], productId: string, size: LineSize, quantity = 1, measurements?: CustomMeasurements): CartItem[] {
-  const key = lineKey(productId, size, measurements);
+export function addItem(items: CartItem[], productId: string, size: LineSize, quantity = 1, measurements?: CustomMeasurements, notes?: string): CartItem[] {
+  const key = lineKey(productId, size, measurements, notes);
   const existing = items.find((i) => keyOf(i) === key);
   if (existing) return items.map((i) => (i === existing ? { ...i, quantity: clampQty(i.quantity + quantity) } : i));
-  return [...items, { productId, size, quantity: clampQty(quantity), ...(measurements && { measurements }) }];
+  return [...items, { productId, size, quantity: clampQty(quantity), ...(measurements && { measurements }), ...(measurements && notes && { notes }) }];
 }
 export const setQuantity = (items: CartItem[], key: string, quantity: number) => items.map((i) => (keyOf(i) === key ? { ...i, quantity: clampQty(quantity) } : i));
 export const removeItem = (items: CartItem[], key: string) => items.filter((i) => keyOf(i) !== key);
@@ -72,7 +72,7 @@ export function resolveLines(items: CartItem[]): CartLine[] {
 const update = (fn: (items: CartItem[]) => CartItem[]) => cartStore.set((c) => ({ items: fn(c.items), updatedAt: new Date().toISOString() }));
 
 export const cartActions = {
-  add: (productId: string, size: LineSize, quantity = 1, measurements?: CustomMeasurements) => update((items) => addItem(items, productId, size, quantity, measurements)),
+  add: (productId: string, size: LineSize, quantity = 1, measurements?: CustomMeasurements, notes?: string) => update((items) => addItem(items, productId, size, quantity, measurements, notes)),
   setQuantity: (key: string, quantity: number) => update((items) => setQuantity(items, key, quantity)),
   remove: (key: string) => update((items) => removeItem(items, key)),
   clear: () => update(() => []),

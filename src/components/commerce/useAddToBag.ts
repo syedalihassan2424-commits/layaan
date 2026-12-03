@@ -12,13 +12,13 @@ export function useAddToBag() {
   const { toast, openOverlay } = useUi();
   const { addItem } = useCart();
   return useCallback(
-    (product: Product, size: LineSize, quantity = 1, measurements?: CustomMeasurements) => {
+    (product: Product, size: LineSize, quantity = 1, measurements?: CustomMeasurements, notes?: string) => {
       const offer = offerFor(product.id);
       const image = product.images[0];
       if (!offer || !image) return;
       // CartContext stores whole currency units; offers are in minor units.
-      addItem({ productId: product.id, productSlug: product.id, productLabel: product.label, colour: product.colour, productImage: image, selectedSize: size, ...(measurements && { measurements }), quantity, price: offer.price / MINOR_UNITS });
-      const fit = size === CUSTOM_SIZE ? "made to your measurements" : `size ${size}`;
+      addItem({ productId: product.id, productSlug: product.id, productLabel: product.label, colour: product.colour, productImage: image, selectedSize: size, ...(measurements && { measurements }), ...(measurements && notes && { notes }), quantity, price: offer.price / MINOR_UNITS });
+      const fit = size === CUSTOM_SIZE ? "custom size, made to your measurements" : `size ${size}`;
       toast(`Added to your bag — ${product.label}, ${fit}${quantity > 1 ? ` × ${quantity}` : ""}`, { label: "View bag", onClick: () => openOverlay("cart") });
     },
     [toast, openOverlay, addItem],

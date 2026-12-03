@@ -1,6 +1,6 @@
 // Shopping, order, tracking and returns shapes. The storefront only depends on these types,
 // so the local (browser-only) services in src/services can later be swapped for API calls.
-import type { CustomMeasurements } from "./measurements";
+import type { CustomMeasurements, MeasurementField } from "./measurements";
 import type { Product } from "./product";
 
 export type { Product };
@@ -48,6 +48,8 @@ export interface CartItem {
   quantity: number;
   /** The customer's own measurements (inches), present only when size is "Custom". */
   measurements?: CustomMeasurements;
+  /** The customer's sizing notes for a custom-size piece. */
+  notes?: string;
 }
 
 export interface Cart {
@@ -166,6 +168,10 @@ export interface OrderItem {
   size: LineSize;
   /** Measurements the piece is made to (inches), present only when size is "Custom". */
   measurements?: CustomMeasurements;
+  /** Labels of those measurements, as saved with the order. */
+  measurementFields?: MeasurementField[];
+  /** The customer's sizing notes for a custom-size piece. */
+  notes?: string;
   quantity: number;
   unitPrice: Money;
   lineTotal: Money;

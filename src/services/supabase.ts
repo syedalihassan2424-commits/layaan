@@ -10,7 +10,7 @@ import { productById } from "@/data/products";
 import { DELIVERY_DAYS, shippingMethodById } from "@/data/commerce";
 import { accessToken, isSupabaseConfigured, supabase } from "@/lib/supabase";
 import type { Order, OrderItem, OrderStatus, PaymentStatus, ReturnReason, ReturnRequest, TrackingEvent, TrackingInfo } from "@/types/commerce";
-import type { CustomMeasurements } from "@/types/measurements";
+import type { CustomMeasurements, MeasurementField } from "@/types/measurements";
 import { createLocalStore, isRecord } from "@/utils/localStore";
 import { CommerceError, type OrderService, type ReturnService, type TrackingService } from "./types";
 
@@ -45,6 +45,8 @@ export interface DbOrder {
     unitPrice: number;
     totalPrice: number;
     measurements: CustomMeasurements | null;
+    /** Labels of the measurements when the order was placed (CRM migration 15). */
+    measurementFields?: MeasurementField[] | null;
     customInstructions: string;
     productionStatus: string | null;
     productionDueOn: string | null;
@@ -118,6 +120,8 @@ export function toOrder(o: DbOrder): Order {
       imageUrl: i.image,
       size: (i.size ?? "") as OrderItem["size"],
       ...(i.measurements && { measurements: i.measurements }),
+      ...(i.measurements && i.measurementFields?.length && { measurementFields: i.measurementFields }),
+      ...(i.measurements && i.customInstructions && { notes: i.customInstructions }),
       quantity: i.quantity,
       unitPrice: i.unitPrice,
       lineTotal: i.totalPrice,
@@ -244,7 +248,7 @@ export const supabaseOrderService: OrderService = {
       shippingMethodId: draft.shippingMethodId,
       paymentMethod: draft.paymentMethod,
       idempotencyKey: draft.idempotencyKey,
-      items: draft.items.map((i) => ({ productId: i.productId, size: i.size, quantity: i.quantity, ...(i.measurements && { measurements: i.measurements }) })),
+      items: draft.items.map((i) => ({ productId: i.productId, size: i.size, quantity: i.quantity, ...(i.measurements && { measurements: i.measurements, customInstructions: i.notes ?? "" }) })),
     });
     if (!result.order) throw new CommerceError(`Your order ${result.orderNumber ?? ""} was placed, but we couldn't load its details. Use "Track my order" with your order number and email.`);
     const order = toOrder(result.order);

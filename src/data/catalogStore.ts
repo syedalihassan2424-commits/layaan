@@ -9,9 +9,10 @@
 import { useSyncExternalStore } from "react";
 import { isSupabaseConfigured, publicRpc, supabaseUrl } from "@/lib/supabase";
 import type { Money, ProductOffer, SizeId, VariantOffer } from "@/types/commerce";
-import type { MeasurementProfile } from "@/types/measurements";
+import type { CustomSizeOptions, MeasurementField } from "@/types/measurements";
 import type { CategoryId, CollectionId, Product, ProductImage, ProductSizeChart } from "@/types/product";
 import type { SourceImage } from "@/types/catalog";
+import { bodyFields, trouserFields } from "@/utils/measurements";
 import { catalog } from "./catalog";
 
 /** Row shape returned by the `storefront_catalog()` / `storefront_product()` RPCs. */
@@ -32,7 +33,10 @@ export interface DbProduct {
   stockStatus: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
   trackInventory: boolean;
   forceOutOfStock: boolean;
-  measurementProfile: MeasurementProfile | null;
+  /** Owner-configured custom size (CRM migration 15); null when not offered. */
+  customSize?: { fields: unknown; instructions: unknown } | null;
+  /** Fixed measurement set used before migration 15; only read when `customSize` is absent. */
+  measurementProfile?: "upper" | "trouser" | "two-piece" | null;
   sizeChart: ProductSizeChart | null;
   featured: boolean;
   tags: string[];
@@ -152,15 +156,38 @@ function toProduct(row: DbProduct): Product {
     stylingProps: look?.stylingProps ?? [],
     images: row.images.map((i, n) => dbImage(i.url, i.alt, n)),
     sizeChart: row.sizeChart && typeof row.sizeChart === "object" && Array.isArray(row.sizeChart.sections) ? row.sizeChart : null,
-    measurementProfile: row.measurementProfile,
+    customSize: toCustomSize(row),
     createdAt: row.createdAt,
     featured: row.featured,
   };
 }
 
+/** Validates the custom size settings from the database; null unless at least one usable field. */
+function toCustomSize(row: Pick<DbProduct, "customSize" | "measurementProfile">): CustomSizeOptions | null {
+  // A database without migration 15 only sends the old fixed profile: use its measurement set.
+  if (row.customSize === undefined) return legacyCustomSize(row.measurementProfile ?? null);
+  const raw = row.customSize;
+  if (!raw || !Array.isArray(raw.fields)) return null;
+  const fields: MeasurementField[] = raw.fields.flatMap((f: unknown) => {
+    if (typeof f !== "object" || f === null) return [];
+    const r = f as Record<string, unknown>;
+    if (typeof r.key !== "string" || !r.key || typeof r.label !== "string" || !r.label) return [];
+    const base = typeof r.base === "object" && r.base !== null && !Array.isArray(r.base) ? Object.fromEntries(Object.entries(r.base).filter((e): e is [string, number] => typeof e[1] === "number" && e[1] > 0)) : {};
+    return [{ key: r.key, label: r.label, group: typeof r.group === "string" ? r.group : "", required: r.required !== false, hint: typeof r.hint === "string" ? r.hint : "", ...(Object.keys(base).length > 0 && { base }) }];
+  });
+  return fields.length ? { fields, instructions: typeof raw.instructions === "string" ? raw.instructions : "" } : null;
+}
+
+function legacyCustomSize(profile: DbProduct["measurementProfile"]): CustomSizeOptions | null {
+  if (!profile) return null;
+  const set = (rows: typeof bodyFields | typeof trouserFields, group: string) => rows.map((f) => ({ key: f.key, label: f.label, group, required: true, hint: "" }));
+  const fields = [...(profile !== "trouser" ? set(bodyFields, "Upper body") : []), ...(profile !== "upper" ? set(trouserFields, "Trouser") : [])];
+  return { fields, instructions: "" };
+}
+
 function toOffer(row: DbProduct): ProductOffer {
   const variants: VariantOffer[] = row.variants.map((v) => ({ id: v.id, size: v.size as SizeId, sku: v.sku, price: v.price, stock: row.forceOutOfStock ? 0 : v.stock }));
-  const custom = row.measurementProfile !== null;
+  const custom = toCustomSize(row) !== null;
   const available = !row.forceOutOfStock && (custom || (variants.length > 0 ? variants.some((v) => v.stock === null || v.stock > 0) : row.stockStatus !== "OUT_OF_STOCK"));
   return {
     productId: row.key,

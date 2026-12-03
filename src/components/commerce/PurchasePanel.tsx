@@ -3,10 +3,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useCatalogVersion } from "@/data/catalogStore";
 import { customLeadTime, maxQuantityFor, offerFor, stockFor } from "@/data/commerce";
 import type { SizeId } from "@/types/commerce";
-import type { MeasurementErrors, MeasurementGroup } from "@/types/measurements";
 import type { Product } from "@/types/product";
 import { useMeasurementDraft } from "@/hooks/useMeasurementDraft";
-import { CUSTOM_SIZE, toCustomMeasurements, validateCustomMeasurements } from "@/utils/measurements";
+import { CUSTOM_SIZE, draftFromSize, toCustomMeasurements, validateCustomMeasurements } from "@/utils/measurements";
 import { GoldBurst } from "../fx/GoldBurst";
 import { WishlistButton } from "../product/ProductCard";
 import { Button } from "../ui/Button";
@@ -22,11 +21,11 @@ export function PurchasePanel({ product, onAdded }: { product: Product; onAdded?
   const offer = offerFor(product.id);
   const addToBag = useAddToBag();
   const [size, setSize] = useState<SizeId | null>(null);
-  // Made-to-measure products (no size chart) take the customer's own measurements instead of a size.
-  const profile = product.measurementProfile;
+  // Custom size (made to measure) is offered alongside the standard sizes when the owner enables it.
+  const customSize = product.customSize;
   // Entries are kept per product for this visit, so they survive quick view, navigation and reloads.
-  const [{ custom, draft }, updateDraft] = useMeasurementDraft(product.id);
-  const [fieldErrors, setFieldErrors] = useState<MeasurementErrors>({});
+  const [{ custom: customChosen, draft, notes, baseSize }, updateDraft] = useMeasurementDraft(product.id);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [checked, setChecked] = useState(false);
   const idPrefix = `custom-size-${useId().replace(/[^\w-]/g, "")}`;
   const panelRef = useRef<HTMLDivElement>(null);
@@ -47,20 +46,43 @@ export function PurchasePanel({ product, onAdded }: { product: Product; onAdded?
 
   if (!offer) return <p className="text-sm text-muted">This look isn't available to order yet.</p>;
 
+  const hasSizes = offer.sizes.length > 0;
+  const custom = Boolean(customSize) && customChosen;
+
   const sizeAvailable = (s: string) => {
     const stock = stockFor(product.id, s);
     return stock === null || stock > 0;
   };
-  // Standard sizes: the selected size's stock caps the quantity; made to measure is not stock-limited.
-  const maxQty = profile ? maxQuantityFor(product.id, CUSTOM_SIZE) : size ? maxQuantityFor(product.id, size) : undefined;
+  // Standard sizes: the selected size's stock caps the quantity; a custom size never uses size stock.
+  const maxQty = custom ? maxQuantityFor(product.id, CUSTOM_SIZE) : size ? maxQuantityFor(product.id, size) : undefined;
   const selectedStock = size ? stockFor(product.id, size) : null;
   const soldOut = !offer.available;
 
-  const setMeasurement = (group: MeasurementGroup, field: string, value: string) => {
-    const next = { ...draft, [group]: { ...draft[group], [field]: value } };
+  const setMeasurement = (key: string, value: string) => {
+    const next = { ...draft, [key]: value };
     updateDraft((prev) => ({ ...prev, draft: next }));
     // After the first add attempt, re-validate as the customer corrects fields.
-    if (checked && profile) setFieldErrors(validateCustomMeasurements(profile, next));
+    if (checked && customSize) setFieldErrors(validateCustomMeasurements(customSize.fields, next));
+  };
+
+  const chooseSize = (s: SizeId) => {
+    setSize(s);
+    setError(undefined);
+    if (customChosen) updateDraft((prev) => ({ ...prev, custom: false }));
+  };
+  /** Fills the form with a standard size's size-chart values, for the customer to edit. */
+  const startFrom = (s: string) => {
+    if (!customSize) return;
+    const next = draftFromSize(customSize.fields, s, draft);
+    updateDraft((prev) => ({ ...prev, draft: next, baseSize: s }));
+    if (checked) setFieldErrors(validateCustomMeasurements(customSize.fields, next));
+  };
+  const chooseCustom = () => {
+    setError(undefined);
+    updateDraft((prev) => ({ ...prev, custom: true }));
+    // Coming from a standard size: start the custom form from that size's chart, if the form is still empty.
+    if (size && customSize && Object.values(draft).every((v) => !v.trim()) && customSize.fields.some((f) => f.base?.[size] !== undefined)) startFrom(size);
+    setSize(null);
   };
 
   const confirmAdded = () => {
@@ -72,26 +94,23 @@ export function PurchasePanel({ product, onAdded }: { product: Product; onAdded?
   };
 
   const submit = () => {
-    if (profile) {
-      if (!custom) {
-        setError("Please choose Customize your size and enter your measurements.");
-        return;
-      }
+    if (custom && customSize) {
       setChecked(true);
-      const found = validateCustomMeasurements(profile, draft);
+      const found = validateCustomMeasurements(customSize.fields, draft);
       setFieldErrors(found);
       const first = Object.keys(found)[0];
       if (first) {
-        const [group, field] = first.split(".") as [MeasurementGroup, string];
-        panelRef.current?.querySelector<HTMLElement>(`[id="${measurementInputId(idPrefix, group, field)}"]`)?.focus();
+        panelRef.current?.querySelector<HTMLElement>(`[id="${measurementInputId(idPrefix, first)}"]`)?.focus();
         return;
       }
-      addToBag(product, CUSTOM_SIZE, qty, toCustomMeasurements(profile, draft));
+      // The atelier sees which standard size the customer started from.
+      const fullNotes = [baseSize ? `Based on size ${baseSize}` : "", notes.trim()].filter(Boolean).join(" — ");
+      addToBag(product, CUSTOM_SIZE, qty, toCustomMeasurements(customSize.fields, draft), fullNotes);
       confirmAdded();
       return;
     }
     if (!size) {
-      setError("Please select a size.");
+      setError(!hasSizes ? "Please choose Custom size and enter your measurements." : customSize ? "Please select a size, or choose Custom size." : "Please select a size.");
       return;
     }
     if (!sizeAvailable(size)) {
@@ -118,39 +137,40 @@ export function PurchasePanel({ product, onAdded }: { product: Product; onAdded?
           Sold out — this look is currently unavailable.
         </p>
       )}
-      {profile && !soldOut && <p className="-mt-3 text-xs text-muted">Made to your measurements — delivered in {customLeadTime()}.</p>}
-
-      {profile ? (
-        <CustomSizeSelector
-          profile={profile}
-          idPrefix={idPrefix}
-          selected={custom}
-          onSelect={() => {
-            updateDraft((prev) => ({ ...prev, custom: true }));
-            setError(undefined);
-          }}
-          draft={draft}
-          onChange={setMeasurement}
-          errors={fieldErrors}
-          optionError={error}
-        />
-      ) : (
+      {hasSizes && (
         <SizeSelector
           sizes={offer.sizes}
           value={size}
-          onChange={(s) => {
-            setSize(s);
-            setError(undefined);
-          }}
+          onChange={chooseSize}
           error={error}
           legendAction={<SizeGuideButton chart={product.sizeChart} />}
           isAvailable={sizeAvailable}
         />
       )}
-      {!profile && size && selectedStock !== null && selectedStock > 0 && selectedStock <= 3 && (
+      {size && selectedStock !== null && selectedStock > 0 && selectedStock <= 3 && (
         <p role="status" className="-mt-3 text-xs font-semibold text-gold-ink">
           Only {selectedStock} left in size {size}
         </p>
+      )}
+
+      {customSize && !soldOut && (
+        <CustomSizeSelector
+          options={customSize}
+          idPrefix={idPrefix}
+          selected={custom}
+          onSelect={chooseCustom}
+          draft={draft}
+          onChange={setMeasurement}
+          notes={notes}
+          onNotesChange={(v) => updateDraft((prev) => ({ ...prev, notes: v }))}
+          errors={fieldErrors}
+          optionError={hasSizes ? undefined : error}
+          standalone={!hasSizes}
+          leadTime={customLeadTime()}
+          sizes={offer.sizes}
+          baseSize={baseSize}
+          onBaseSize={startFrom}
+        />
       )}
 
       <div className="flex flex-col items-stretch gap-3 xs:flex-row">

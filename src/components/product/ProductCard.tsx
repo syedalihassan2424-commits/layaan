@@ -313,8 +313,8 @@ export function ProductCard({ product, sizes = "(min-width: 1280px) 25vw, (min-w
     setPicking(false);
     if (restoreFocus) returnFocus.current?.current?.focus({ preventScroll: true });
   }, []);
-  // Made-to-measure looks need the customer's measurements, so their bag button opens quick view.
-  const custom = !!product.measurementProfile;
+  // Looks sold only in a custom size need the customer's measurements, so their bag button opens quick view.
+  const custom = !!product.customSize && !offer?.sizes.length;
   const quickAdd = (from: RefObject<HTMLButtonElement | null>) => (custom ? openQuickView(product.id) : openPicker(from));
   const quickAddLabel = custom ? `Customize your size: ${product.label}` : `Add ${product.label} to bag`;
   const barBtn = "nav-caps flex items-center justify-center gap-2 py-3.5 !text-[0.65625rem] text-ink transition-colors hover:bg-ink hover:text-bg";

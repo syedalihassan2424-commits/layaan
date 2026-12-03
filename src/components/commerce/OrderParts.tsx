@@ -129,7 +129,7 @@ export function OrderItemRow({ item, action }: { item: OrderItem; action?: React
         <p className="text-xs text-muted">
           {item.colour} · {formatLineSize(item.size)} · Qty {item.quantity}
         </p>
-        <MeasurementSummary measurements={item.measurements} />
+        <MeasurementSummary measurements={item.measurements} fields={item.measurementFields ?? productById(item.productId)?.customSize?.fields} notes={item.notes} />
         <p className="text-xs text-muted">
           <Price amount={item.unitPrice} /> each
         </p>

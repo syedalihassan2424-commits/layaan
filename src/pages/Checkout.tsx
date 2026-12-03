@@ -92,7 +92,7 @@ function SummaryLines({ lines }: { lines: CartLine[] }) {
             <span className="block text-xs text-muted">
               {formatLineSize(l.size)} · Qty {l.quantity}
             </span>
-            <MeasurementSummary measurements={l.measurements} />
+            <MeasurementSummary measurements={l.measurements} fields={l.product.customSize?.fields} notes={l.notes} />
           </div>
           <Price amount={l.lineTotal} className="text-sm" />
         </li>
@@ -127,7 +127,7 @@ function newAttemptKey() {
 export default function Checkout() {
   // The bag lives in CartContext; lines are priced from the catalogue, as the order service does.
   const { items, clearCart } = useCart();
-  const lines = useMemo(() => resolveLines(items.map((i) => ({ productId: i.productId, size: i.selectedSize, quantity: i.quantity, ...(i.measurements && { measurements: i.measurements }) }))), [items]);
+  const lines = useMemo(() => resolveLines(items.map((i) => ({ productId: i.productId, size: i.selectedSize, quantity: i.quantity, ...(i.measurements && { measurements: i.measurements }), ...(i.measurements && i.notes && { notes: i.notes }) }))), [items]);
   const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0);
   const count = lines.reduce((s, l) => s + l.quantity, 0);
   const navigate = useNavigate();
@@ -233,7 +233,7 @@ export default function Checkout() {
         paymentMethod,
         ownerEmail: isAuthenticated ? (customer?.email ?? null) : null,
         idempotencyKey: attemptKey.current,
-        items: lines.map(({ productId, size, quantity, measurements }) => ({ productId, size, quantity, ...(measurements && { measurements }) })),
+        items: lines.map(({ productId, size, quantity, measurements, notes }) => ({ productId, size, quantity, ...(measurements && { measurements }), ...(measurements && notes && { notes }) })),
       });
       setPlacedId(order.id);
       navigate(`/order-confirmation/${order.id}`);

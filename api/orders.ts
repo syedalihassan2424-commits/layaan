@@ -33,12 +33,21 @@ function countryCode(input: string): string | null {
 const PHONE = /^\+?[0-9][0-9 ()-]{6,19}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function isMeasurements(v: unknown): v is Record<string, Record<string, number>> {
+const MEASUREMENT_KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
+const isInches = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0 && n < 200;
+
+/**
+ * Custom-size measurements in inches, keyed by the product's field keys ({"bust": 36, ...}); the
+ * older grouped shape ({"body": {...}}) is still accepted. Which keys are required — and that only
+ * the product's own keys are kept — is checked by the database against the product's settings.
+ */
+function isMeasurements(v: unknown): v is Record<string, number | Record<string, number>> {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
-  const groups = Object.entries(v as Record<string, unknown>);
+  const entries = Object.entries(v as Record<string, unknown>);
   return (
-    groups.length > 0 &&
-    groups.every(([k, g]) => (k === "body" || k === "trouser") && g && typeof g === "object" && Object.values(g as Record<string, unknown>).every((n) => typeof n === "number" && Number.isFinite(n) && n > 0 && n < 200))
+    entries.length > 0 &&
+    entries.length <= 60 &&
+    entries.every(([k, val]) => MEASUREMENT_KEY.test(k) && (isInches(val) || (!!val && typeof val === "object" && !Array.isArray(val) && Object.entries(val as Record<string, unknown>).every(([ik, n]) => MEASUREMENT_KEY.test(ik) && isInches(n)))))
   );
 }
 

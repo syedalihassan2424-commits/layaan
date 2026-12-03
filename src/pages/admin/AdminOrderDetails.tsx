@@ -1,7 +1,7 @@
 import { useParams } from "react-router";
 import { AdminGate, AdminMeta, AdminSignOut } from "@/components/admin/AdminGate";
 import { LoadingBlock, Notice, Price } from "@/components/commerce/controls";
-import { formatLineSize, GROUP_LABELS } from "@/components/commerce/CustomSize";
+import { formatLineSize } from "@/components/commerce/CustomSize";
 import { AddressBlock, formatDate, Panel, PaymentDetails, Totals } from "@/components/commerce/OrderParts";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -10,12 +10,12 @@ import { EmptyState, Tag } from "@/components/ui/misc";
 import { useAsync } from "@/hooks/useAsync";
 import { adminOrderService } from "@/services";
 import type { Order, OrderItem } from "@/types/commerce";
-import { fieldsFor } from "@/utils/measurements";
+import { productById } from "@/data/products";
+import { measurementRows } from "@/utils/measurements";
 
 /** One customised item's measurements, laid out for garment preparation. */
 function MeasurementCard({ order, item }: { order: Order; item: OrderItem }) {
-  const m = item.measurements!;
-  const groups = (["body", "trouser"] as const).filter((g) => m[g]);
+  const sections = measurementRows(item.measurements, item.measurementFields ?? productById(item.productId)?.customSize?.fields);
   const headingId = `measurements-${item.id}`;
   return (
     <article aria-labelledby={headingId} className="break-inside-avoid border border-line bg-surface">
@@ -50,10 +50,10 @@ function MeasurementCard({ order, item }: { order: Order; item: OrderItem }) {
         <Tag tone="gold">Unit: inches</Tag>
       </header>
       <div className="grid gap-5 p-4 sm:p-5 md:grid-cols-2">
-        {groups.map((group) => (
-          <div key={group} className="min-w-0">
+        {sections.map((section, i) => (
+          <div key={`${section.group}-${i}`} className="min-w-0">
             <table className="w-full border-collapse text-sm tabular-nums">
-              <caption className="nav-caps mb-2 text-left text-ink">{GROUP_LABELS[group]} measurements</caption>
+              <caption className="nav-caps mb-2 text-left text-ink">{section.group || "Custom size"} measurements</caption>
               <thead className="sr-only">
                 <tr>
                   <th scope="col">Measurement</th>
@@ -61,13 +61,13 @@ function MeasurementCard({ order, item }: { order: Order; item: OrderItem }) {
                 </tr>
               </thead>
               <tbody>
-                {fieldsFor(group).map(({ key, label }) => (
+                {section.rows.map(({ key, label, value }) => (
                   <tr key={key} className="border-b border-line last:border-b-0">
                     <th scope="row" className="py-1.5 pr-3 text-left text-xs font-semibold tracking-[0.06em] text-ink-2 uppercase">
                       {label}
                     </th>
                     <td className="py-1.5 text-right font-semibold text-ink">
-                      {(m[group] as Record<string, number>)[key]} <span className="text-xs font-normal text-muted">in</span>
+                      {value} <span className="text-xs font-normal text-muted">in</span>
                     </td>
                   </tr>
                 ))}
@@ -75,6 +75,12 @@ function MeasurementCard({ order, item }: { order: Order; item: OrderItem }) {
             </table>
           </div>
         ))}
+        {item.notes && (
+          <p className="text-xs text-ink-2 md:col-span-2">
+            <span className="font-semibold tracking-[0.06em] text-ink uppercase">Sizing notes: </span>
+            {item.notes}
+          </p>
+        )}
       </div>
     </article>
   );
