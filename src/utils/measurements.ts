@@ -1,4 +1,4 @@
-import type { BodyMeasurements, CustomMeasurements, CustomerMeasurements, MeasurementErrors, MeasurementGroup, MeasurementProfile, TrouserMeasurements } from "@/types/measurements";
+import type { BodyMeasurements, CustomMeasurements, CustomerMeasurements, MeasurementErrors, MeasurementField, MeasurementGroup, TrouserMeasurements } from "@/types/measurements";
 
 /** Each field's label and a typical value in inches, used as the input placeholder. */
 export const bodyFields: ReadonlyArray<{ key: keyof BodyMeasurements; label: string; example: string }> = [
@@ -78,71 +78,131 @@ export function validateMeasurements(values: CustomerMeasurements): MeasurementE
 }
 
 // ---------------------------------------------------------------------------------------------
-// Made-to-measure products (no supplied size chart): the customer enters their own measurements.
+// Custom size (made to measure): the customer enters the measurements the store owner chose for
+// the product in the CRM. Offered alongside the product's standard sizes, never instead of them.
 // ---------------------------------------------------------------------------------------------
 
 /** Size recorded on a bag line or order item when the customer entered their own measurements. */
 export const CUSTOM_SIZE = "Custom";
 
-const TROUSER_PIECE = /\b(trousers?|pants?|palazzos?|shalwar|culottes?)\b/i;
+/** Longest sizing note a customer can add to a custom-size piece. */
+export const MAX_SIZING_NOTES = 1000;
 
-/**
- * Measurement sections a product needs, from its included pieces: trousers only, an upper-body
- * garment (dress, shirt, coat…), or both for a two-piece suit.
- */
-export function measurementProfileFor(pieces: readonly string[]): MeasurementProfile {
-  const trousers = pieces.some((p) => TROUSER_PIECE.test(p));
-  const upper = pieces.some((p) => !TROUSER_PIECE.test(p)) || pieces.length === 0;
-  if (trousers && upper) return "two-piece";
-  return trousers ? "trouser" : "upper";
-}
+/** What the custom size form edits: the raw text of each field, keyed by field key. */
+export type CustomMeasurementDraft = Record<string, string>;
 
-export const groupsFor = (profile: MeasurementProfile): MeasurementGroup[] => (profile === "two-piece" ? ["body", "trouser"] : profile === "trouser" ? ["trouser"] : ["body"]);
-
-/** What the custom size form edits: the raw text of every field (only the profile's groups are used). */
-export type CustomMeasurementDraft = Pick<CustomerMeasurements, "body" | "trouser">;
-export const emptyCustomDraft: CustomMeasurementDraft = { body: emptyMeasurements.body, trouser: emptyMeasurements.trouser };
-
-/** Errors keyed `${group}.${field}`, in form order. Only the profile's sections are required. */
-export function validateCustomMeasurements(profile: MeasurementProfile, draft: CustomMeasurementDraft): MeasurementErrors {
-  const errors: MeasurementErrors = {};
-  for (const group of groupsFor(profile)) {
-    for (const { key } of fieldsFor(group)) {
-      const error = measurementError((draft[group] as unknown as Record<string, string>)[key] ?? "");
-      if (error) errors[`${group}.${key}`] = error;
-    }
-  }
-  return errors;
-}
-
-/** Numeric measurements for a valid draft, limited to the profile's sections. */
-export function toCustomMeasurements(profile: MeasurementProfile, draft: CustomMeasurementDraft): CustomMeasurements {
-  const out: CustomMeasurements = {};
-  for (const group of groupsFor(profile)) {
-    const values = draft[group] as unknown as Record<string, string>;
-    (out as Record<string, Record<string, number>>)[group] = Object.fromEntries(fieldsFor(group).map(({ key }) => [key, Number(values[key])]));
+/** Fields in form order, split into their sections (in order of first appearance). */
+export function groupFields(fields: readonly MeasurementField[]): Array<{ group: string; fields: MeasurementField[] }> {
+  const out: Array<{ group: string; fields: MeasurementField[] }> = [];
+  for (const f of fields) {
+    const g = out.find((x) => x.group === f.group) ?? out[out.push({ group: f.group, fields: [] }) - 1]!;
+    g.fields.push(f);
   }
   return out;
 }
 
-/** True when stored measurements are complete and plausible for the profile (guards localStorage and orders). */
-export function isValidCustomMeasurements(profile: MeasurementProfile, value: unknown): value is CustomMeasurements {
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as Record<string, unknown>;
-  const groups = groupsFor(profile);
-  if (Object.keys(record).some((k) => !groups.includes(k as MeasurementGroup))) return false;
-  return groups.every((group) => {
-    const section = record[group];
-    if (typeof section !== "object" || section === null) return false;
-    const fields = section as Record<string, unknown>;
-    return fieldsFor(group).every(({ key }) => typeof fields[key] === "number" && (fields[key] as number) > 0 && (fields[key] as number) <= MAX_MEASUREMENT);
-  });
+/** Standard sizes the custom form can start from: those with a size-chart value, in the given order. */
+export function baseSizes(fields: readonly MeasurementField[], order: readonly string[] = []): string[] {
+  const sizes = new Set(fields.flatMap((f) => Object.keys(f.base ?? {})));
+  const ordered = order.filter((s) => sizes.has(s));
+  return [...ordered, ...[...sizes].filter((s) => !ordered.includes(s))];
 }
 
-/** Stable short id for a set of measurements, so different measurements become separate bag lines. */
-export function measurementsKey(m: CustomMeasurements): string {
-  const text = (["body", "trouser"] as const).map((g) => (m[g] ? fieldsFor(g).map(({ key }) => (m[g] as Record<string, number>)[key]).join(",") : "")).join("|");
+/** The draft for "start from size M": each measurement's chart value for that size (others kept). */
+export function draftFromSize(fields: readonly MeasurementField[], size: string, current: CustomMeasurementDraft = {}): CustomMeasurementDraft {
+  const next = { ...current };
+  for (const f of fields) {
+    const v = f.base?.[size];
+    if (v !== undefined) next[f.key] = String(v);
+  }
+  return next;
+}
+
+/** Errors keyed by field key, in form order. Optional fields may be left blank. */
+export function validateCustomMeasurements(fields: readonly MeasurementField[], draft: CustomMeasurementDraft): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const f of fields) {
+    const raw = draft[f.key] ?? "";
+    if (!f.required && !raw.trim()) continue;
+    const error = measurementError(raw);
+    if (error) errors[f.key] = error;
+  }
+  return errors;
+}
+
+/** Numeric measurements for a valid draft: the product's fields only, blank optional ones left out. */
+export function toCustomMeasurements(fields: readonly MeasurementField[], draft: CustomMeasurementDraft): CustomMeasurements {
+  const out: CustomMeasurements = {};
+  for (const f of fields) {
+    const raw = (draft[f.key] ?? "").trim();
+    if (raw) out[f.key] = Number(raw);
+  }
+  return out;
+}
+
+const plausible = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= MAX_MEASUREMENT;
+
+/**
+ * Flattens measurements saved before fields were configurable ({body: {...}, trouser: {...}})
+ * into the current shape ({bust: 36, ...}); current measurements are returned as they are.
+ */
+export function flattenMeasurements(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof v === "object" && v !== null && !Array.isArray(v)) Object.assign(out, v);
+    else out[k] = v;
+  }
+  return out;
+}
+
+/** True when measurements are complete and plausible for the fields (guards localStorage and orders). */
+export function isValidCustomMeasurements(fields: readonly MeasurementField[], value: unknown): value is CustomMeasurements {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  const keys = new Set(fields.map((f) => f.key));
+  if (Object.keys(record).length === 0 || Object.keys(record).some((k) => !keys.has(k))) return false;
+  return fields.every((f) => (record[f.key] === undefined ? !f.required : plausible(record[f.key])));
+}
+
+/** Stable short id for a set of measurements (and notes), so different ones become separate bag lines. */
+export function measurementsKey(m: CustomMeasurements, notes = ""): string {
+  const text = Object.keys(m)
+    .sort()
+    .map((k) => `${k}=${m[k]}`)
+    .join(",") + (notes ? `|${notes}` : "");
   let hash = 5381;
   for (let i = 0; i < text.length; i++) hash = ((hash << 5) + hash + text.charCodeAt(i)) >>> 0;
   return hash.toString(36);
+}
+
+const humanise = (k: string) => k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
+const LEGACY_LABELS: Record<string, string> = Object.fromEntries([...bodyFields, ...trouserFields].map((f) => [f.key, f.label]));
+
+/**
+ * Measurements of a bag line or order item for display, grouped into sections. Uses the field
+ * labels saved with the order (or the product's current fields), and reads older grouped orders.
+ */
+export function measurementRows(measurements: unknown, fields?: readonly MeasurementField[] | null): Array<{ group: string; rows: Array<{ key: string; label: string; value: number }> }> {
+  const record = typeof measurements === "object" && measurements !== null && !Array.isArray(measurements) ? (measurements as Record<string, unknown>) : null;
+  if (!record) return [];
+  const sections: Array<{ group: string; rows: Array<{ key: string; label: string; value: number }> }> = [];
+  const push = (group: string, key: string, label: string, value: unknown) => {
+    if (typeof value !== "number") return;
+    const s = sections.find((x) => x.group === group) ?? sections[sections.push({ group, rows: [] }) - 1]!;
+    s.rows.push({ key, label, value });
+  };
+  if (fields?.length) {
+    const flat = flattenMeasurements(record) ?? {};
+    for (const f of fields) push(f.group, f.key, f.label, flat[f.key]);
+    for (const [k, v] of Object.entries(flat)) if (!fields.some((f) => f.key === k)) push("", k, LEGACY_LABELS[k] ?? humanise(k), v);
+    return sections;
+  }
+  for (const [k, v] of Object.entries(record)) {
+    if (typeof v === "object" && v !== null) {
+      const group = k === "body" ? "Upper body" : k === "trouser" ? "Trouser" : humanise(k);
+      for (const [ik, iv] of Object.entries(v as Record<string, unknown>)) push(group, ik, LEGACY_LABELS[ik] ?? humanise(ik), iv);
+    } else push("", k, LEGACY_LABELS[k] ?? humanise(k), v);
+  }
+  return sections;
 }

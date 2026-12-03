@@ -1,3 +1,4 @@
+import { productById } from "@/data/products";
 import { Link } from "react-router";
 import { useCart } from "@/context/CartContext";
 import { MeasurementSummary } from "@/components/commerce/CustomSize";
@@ -65,9 +66,9 @@ export default function Cart() {
                         </Link>
                         <p className="text-xs text-muted">Colour: {item.colour}</p>
                         <p className="text-xs text-muted">
-                          Selected Size: <strong className="font-semibold text-ink">{item.selectedSize === CUSTOM_SIZE ? "Made to measure" : item.selectedSize}</strong>
+                          Selected Size: <strong className="font-semibold text-ink">{item.selectedSize === CUSTOM_SIZE ? "Custom (made to measure)" : item.selectedSize}</strong>
                         </p>
-                        <MeasurementSummary measurements={item.measurements} />
+                        <MeasurementSummary measurements={item.measurements} fields={productById(item.productId)?.customSize?.fields} notes={item.notes} />
                         <p className="font-mono text-sm font-semibold text-ink sm:text-base">
                           {formatPrice(item.price)}
                         </p>

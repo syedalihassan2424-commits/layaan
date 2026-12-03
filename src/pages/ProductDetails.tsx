@@ -13,6 +13,7 @@ import { ProductInfo } from "@/components/product/ProductInfo";
 import { Icon } from "@/components/ui/Icon";
 import { SectionHeading } from "@/components/ui/misc";
 import { refreshProduct, useCatalogVersion } from "@/data/catalogStore";
+import { offerFor } from "@/data/commerce";
 import { categories, productById, products } from "@/data/products";
 import { DetailsStrip } from "@/sections/DetailsStrip";
 import { ease, fadeUp, staggerParent } from "@/utils/motion";
@@ -103,17 +104,23 @@ export default function ProductDetails() {
                   <ProductInfo product={product} />
                 </InfoSection>
                 <InfoSection value="fit" title="Size & fit">
-                  {product.measurementProfile ? (
-                    <div className="space-y-3 text-sm text-ink-2">
-                      <p>This look is made to your own measurements. Choose “Customize your size” above and enter each measurement in inches.</p>
-                      <p>Measure your body with a soft tape, keeping it snug but not tight. Your measurements are saved with this piece in your bag and order.</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-5 text-sm text-ink-2">
-                      <p>Compare your measurements with the size guide before choosing a size.</p>
-                      <SizeGuideTable chart={product.sizeChart} />
-                    </div>
-                  )}
+                  <div className="space-y-5 text-sm text-ink-2">
+                    {(offerFor(product.id)?.sizes.length ?? 0) > 0 && (
+                      <>
+                        <p>Compare your measurements with the size guide before choosing a standard size.</p>
+                        <SizeGuideTable chart={product.sizeChart} />
+                      </>
+                    )}
+                    {product.customSize && (
+                      <div className="space-y-3">
+                        <p>
+                          <strong className="font-semibold text-ink">Custom size.</strong> This look can also be made to your own measurements. Choose “Custom size” above and enter each measurement in inches; you can add notes for the atelier.
+                        </p>
+                        {product.customSize.instructions && <p className="whitespace-pre-line">{product.customSize.instructions}</p>}
+                        <p>Your measurements are saved with this piece in your bag and order. Custom pieces are made to order and are not limited by standard-size stock.</p>
+                      </div>
+                    )}
+                  </div>
                 </InfoSection>
                 <InfoSection value="delivery" title="Shipping & returns">
                   <div className="space-y-3 text-sm text-ink-2">

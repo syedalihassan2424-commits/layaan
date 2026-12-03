@@ -1,5 +1,5 @@
 // Shapes the UI depends on, filled from the shared Supabase catalogue (src/data/catalogStore.ts).
-import type { MeasurementProfile } from "./measurements";
+import type { CustomSizeOptions } from "./measurements";
 
 export type CategoryId = "suits-co-ords" | "tops-blouses" | "longline-styles";
 export type CollectionId = "tailoring" | "statement-sleeves" | "occasion" | "everyday-to-evening";
@@ -52,10 +52,10 @@ export interface Product {
   /** Product-specific client measurements; null when no reliable chart was supplied. */
   sizeChart: ProductSizeChart | null;
   /**
-   * Set when there is no size chart: the product is made to the customer's own measurements
-   * (in inches) instead of a standard size. null for products sold in standard sizes.
+   * Custom size (made to measure), when the store owner offers it: the measurements to ask for
+   * (inches) and sizing instructions. Offered alongside the standard sizes; null when not offered.
    */
-  measurementProfile: MeasurementProfile | null;
+  customSize: CustomSizeOptions | null;
   /** Database id of the product (Supabase `products.id`). */
   dbId?: string;
   /** ISO timestamp the product was created in the CRM (for "newest" sorting). */

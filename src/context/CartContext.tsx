@@ -4,7 +4,7 @@ import { MINOR_UNITS, maxQuantityFor, shippingCostFor, stockFor } from "@/data/c
 import { productById } from "@/data/products";
 import { fitsProduct, lineKey, unitPriceFor } from "@/hooks/useCart";
 import type { CartItem } from "@/types/account";
-import { CUSTOM_SIZE } from "@/utils/measurements";
+import { CUSTOM_SIZE, flattenMeasurements } from "@/utils/measurements";
 
 const CART_STORAGE_KEY = "layaan_demo_cart_pkr";
 
@@ -34,7 +34,11 @@ function getInitialCart(): CartItem[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       // Drop lines whose product or size no longer exists (e.g. a size removed in the CRM).
-      if (Array.isArray(parsed)) return (parsed as CartItem[]).filter((item) => item && typeof item.productId === "string" && fitsProduct(item.productId, item.selectedSize, item.measurements));
+      // Measurements saved by an older version are grouped ({body, trouser}): flatten them first.
+      if (Array.isArray(parsed))
+        return (parsed as CartItem[])
+          .map((item) => (item && item.measurements ? { ...item, measurements: flattenMeasurements(item.measurements) as CartItem["measurements"] } : item))
+          .filter((item) => item && typeof item.productId === "string" && fitsProduct(item.productId, item.selectedSize, item.measurements));
     }
   } catch {
     /* fallback */
@@ -83,8 +87,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [stored, catalogVersion]);
 
   const addItem = useCallback((item: Omit<CartItem, "id">) => {
-    // Custom sizes include a measurements key, so different measurements stay on separate lines.
-    const id = item.measurements ? lineKey(item.productId, item.selectedSize, item.measurements) : `${item.productId}-${item.selectedSize}`;
+    // Custom sizes include a measurements key, so different measurements (or notes) stay on separate lines.
+    const id = item.measurements ? lineKey(item.productId, item.selectedSize, item.measurements, item.notes) : `${item.productId}-${item.selectedSize}`;
     const max = maxQuantityFor(item.productId, item.selectedSize);
     if (max <= 0) return;
     setItems((prev) => {

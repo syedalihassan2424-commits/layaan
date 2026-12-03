@@ -1,3 +1,4 @@
+import { productById } from "@/data/products";
 import clsx from "clsx";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
@@ -38,7 +39,7 @@ export function CartLineItem({ item, compact, onNavigate }: { item: CartItem; co
             <p className="mt-1 text-xs text-muted">
               {item.colour} · {fit}
             </p>
-            <MeasurementSummary measurements={item.measurements} className="mt-1" />
+            <MeasurementSummary measurements={item.measurements} fields={productById(item.productId)?.customSize?.fields} notes={item.notes} className="mt-1" />
             {!compact && <p className="mt-1 text-xs text-muted">{formatPrice(item.price)} each</p>}
             {issue && (
               <p role="status" className="mt-1 text-xs font-semibold text-danger">

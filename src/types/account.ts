@@ -103,6 +103,8 @@ export interface CartItem {
   selectedSize: LineSize;
   /** The customer's own measurements (inches), present only when selectedSize is "Custom". */
   measurements?: CustomMeasurements;
+  /** The customer's sizing notes for a custom-size piece. */
+  notes?: string;
   quantity: number;
   price: number;
 }
